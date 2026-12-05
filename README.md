@@ -19,6 +19,8 @@ The setup creates or activates only this local demo account. It adds no patients
 The system Node installation is version 18. Use the included wrapper, which selects the available bundled Node 24 runtime:
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 install
+powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 demo
 powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 dev
 ```
 
