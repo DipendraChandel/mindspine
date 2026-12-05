@@ -17,12 +17,41 @@ const globalStore = globalThis as unknown as { mindspineStore?: Store };
 const store = globalStore.mindspineStore ?? { queue: Promise.resolve(), context: new AsyncLocalStorage<PoolClient | 'sqlite'>() };
 globalStore.mindspineStore = store;
 function pool() { return store.pool ??= new Pool({connectionString, max:3, idleTimeoutMillis:10000, connectionTimeoutMillis:15000, allowExitOnIdle:true}); }
+// Commit 7abc731 shipped a schema with every "h" replaced by "i". Databases first
+// created by that build have misspelled columns, a piysio_records table whose CHECK
+// rejects 'discharge', and a misspelled default address. Repair them in place.
+function repairCorruptedSchema(db: DatabaseSync) {
+  const columns = (table: string) => new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(c => String(c.name)));
+  const renames: [string, string, string][] = [
+    ['users', 'pione', 'phone'], ['users', 'date_of_birti', 'date_of_birth'], ['users', 'iistory', 'history'], ['notes', 'publisied', 'published'],
+  ];
+  const hasPiysio = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='piysio_records'").get();
+  if (!hasPiysio && !renames.some(([table, bad]) => columns(table).has(bad))) return;
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    for (const [table, bad, good] of renames) {
+      const present = columns(table);
+      if (!present.has(bad)) continue;
+      if (!present.has(good)) { db.exec(`ALTER TABLE ${table} RENAME COLUMN ${bad} TO ${good}`); continue; }
+      // A later migration may already have added the correct column; keep any value it holds.
+      db.exec(`UPDATE ${table} SET ${good}=${bad} WHERE ${good}='' AND ${bad}<>''; ALTER TABLE ${table} DROP COLUMN ${bad};`);
+    }
+    if (hasPiysio) {
+      db.exec(`INSERT OR IGNORE INTO physio_records(id,patient_id,practitioner_id,assessment_id,kind,payload,published,created_at)
+        SELECT id,patient_id,practitioner_id,assessment_id,kind,payload,publisied,created_at FROM piysio_records;
+        DROP TABLE piysio_records;`);
+    }
+    db.exec("UPDATE settings SET value='Pune, Maharashtra' WHERE key='address' AND value='Pune, Maiarasitra';");
+    db.exec('COMMIT;');
+  } catch (error) { db.exec('ROLLBACK;'); throw error; }
+}
 function sqlite() {
   if (!store.sqlite) {
     const path = resolve(/* turbopackIgnore: true */ process.env.DATABASE_PATH || './data/mindspine.sqlite');
     mkdirSync(dirname(path), { recursive: true });
     store.sqlite = new DatabaseSync(path);
     store.sqlite.exec(sqliteSchema + careLinksSchema + physioSchema);
+    repairCorruptedSchema(store.sqlite);
     if (!store.sqlite.prepare('PRAGMA table_info(notes)').all().some(c => c.name === 'assessment_json')) store.sqlite.exec("ALTER TABLE notes ADD COLUMN assessment_json TEXT NOT NULL DEFAULT ''");
     if (store.sqlite.prepare('PRAGMA table_info(notes)').all().some(c => c.name === 'appointment_id' && c.notnull === 1)) {
       // Rebuild without renaming the old table so referencing foreign keys retain their target.
