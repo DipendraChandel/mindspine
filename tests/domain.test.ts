@@ -122,6 +122,30 @@ test("authentication attempts are rate limited", async () => {
         await takeRateLimit("test");
     await assert.rejects(async () => await takeRateLimit("test"), /Too many attempts/);
 });
+
+test('concurrent workspace loads preserve patient isolation and co-clinician relationships',async()=>{
+    const secondDoctor=(await one<User>("SELECT * FROM users WHERE id='c2'"))!;
+    await run("INSERT INTO users(id,name,email,password,role) VALUES ('isolated-patient','Isolated','isolated@example.test','unused','patient')");
+    await run("INSERT INTO care_links(patient_id,clinician_id) VALUES ('p1','c2'),('isolated-patient','c2')");
+    try {
+        const [first,second,own,otherPatient,staff]=await Promise.all([
+            getAppData(doctor),getAppData(secondDoctor),getAppData(patient),getAppData(other),getAppData(admin),
+        ]);
+        assert.deepEqual(first.patients.find(p=>p.id==='p1')?.clinicianIds?.sort(),['c1','c2']);
+        assert(!first.patients.some(p=>p.id==='isolated-patient'));
+        assert(second.patients.some(p=>p.id==='isolated-patient'));
+        assert.equal(own.patients.length,1);assert.equal(own.patients[0].id,'p1');
+        assert.equal(otherPatient.patients.length,1);assert.equal(otherPatient.patients[0].id,'p2');
+        assert(!own.notes.some(n=>n.id==='private-note'));
+        assert(!otherPatient.notes.some(n=>n.patient_id==='p1'));
+        assert.equal(staff.notes.length,0);
+        assert(staff.patients.every(p=>p.history===''));
+        for(const result of [first,second,own,otherPatient,staff])assert(!JSON.stringify(result).includes('"password"'));
+    } finally {
+        await run("DELETE FROM care_links WHERE clinician_id='c2' AND patient_id IN ('p1','isolated-patient')");
+        await run("DELETE FROM users WHERE id='isolated-patient'");
+    }
+});
 test("database records have plain object prototypes for React serialization", async () => {
     for (const row of await all("SELECT id FROM users"))
         assert.equal(Object.getPrototypeOf(row), Object.prototype);

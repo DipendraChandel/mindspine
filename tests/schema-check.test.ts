@@ -1,0 +1,24 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+delete process.env.DATABASE_URL;
+delete process.env.VERCEL;
+process.env.DATABASE_PATH=join(mkdtempSync(join(tmpdir(),'mindspine-schema-')),'test.sqlite');
+const {initializeDatabase,run,one,closeDatabase}=await import('../src/lib/db');
+const {verifyDatabaseSchema}=await import('../src/lib/schema-check');
+
+test('schema check detects missing runtime columns without changing saved data',async()=>{
+  try {
+    await initializeDatabase();
+    await run("INSERT INTO users(id,name,email,password,role) VALUES ('check-patient','Preserved patient','check@example.test','unused','patient')");
+    assert.equal((await verifyDatabaseSchema()).tables,13);
+    await run('ALTER TABLE users DROP COLUMN avatar');
+    await assert.rejects(verifyDatabaseSchema(),/users\.avatar.*db:migrate/);
+    assert.equal((await one<{name:string}>("SELECT name FROM users WHERE id='check-patient'"))?.name,'Preserved patient');
+    await run("ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT ''");
+    assert.equal((await verifyDatabaseSchema()).tables,13);
+  } finally {await closeDatabase();}
+});
