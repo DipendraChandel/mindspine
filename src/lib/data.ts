@@ -1,4 +1,5 @@
 import type {PhysioRecord} from "./physio";
+import { patientNote } from './note-visibility';
 import { all, audit } from "./db";
 import { settings } from "./domain";
 import type { AppData, User, Appointment, ClinicalNote, Invoice, Notification, Slot, FileRecord, Audit, } from "./types";
@@ -67,7 +68,7 @@ export async function getAppData(user: User): Promise<AppData> {
             created_at: p.created_at,
             clinicianIds: p.clinicianIds,
         })),
-        notes,
+        notes: user.role === 'patient' ? notes.map(patientNote) : notes,
         invoices,
         users: user.role === "admin"
             ? await all<User>(`SELECT ${publicUser},'' history FROM users ORDER BY role,name`) : [],

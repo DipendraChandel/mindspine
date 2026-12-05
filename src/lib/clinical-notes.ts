@@ -20,6 +20,14 @@ export async function saveClinicalNote(user:User,payload:unknown) {
       const existing=await one<{patient_id:string;practitioner_id:string}>('SELECT * FROM notes WHERE id=?',d.noteId);
       authorize(existing,'Clinical note not found.');
       authorize(existing.practitioner_id===user.id,'You can only edit your own clinical notes.');
+      authorize(!d.newPatient && (!d.patientId || d.patientId===existing.patient_id),'An existing note cannot be moved to another patient.');
+      authorize(await canAccessPatient(user,existing.patient_id),'Select a patient in your care.');
+      authorize(await one("SELECT id FROM users WHERE id=? AND role='patient' AND active=1",existing.patient_id),'Patient is inactive or unavailable.');
+      if(d.appointmentId){
+        const visit=await appointmentFor(user,d.appointmentId);
+        authorize(visit.status!=='cancelled','Cannot document a cancelled appointment.');
+        authorize(visit.patient_id===existing.patient_id,'The selected visit belongs to another patient.');
+      }
       await run('UPDATE notes SET diagnosis=?,notes=?,plan=?,published=?,assessment_json=?,appointment_id=? WHERE id=?',d.diagnosis,d.notes,d.plan,Number(d.published),d.assessment?JSON.stringify(d.assessment):'',d.appointmentId||null,d.noteId);
       await audit(user.id,'clinical.note_updated',d.noteId);
       if(d.published)await notify(existing.patient_id,'Your care report is ready','A report has been released. View it securely in your care records.');

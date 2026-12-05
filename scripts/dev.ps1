@@ -17,7 +17,7 @@ switch ($Command) {
  'build' { & $selectedNode node_modules/next/dist/bin/next build }
  'start' { & $selectedNode node_modules/next/dist/bin/next start --hostname 127.0.0.1 }
  'seed' { & $selectedNode --env-file-if-exists=.env.local --import tsx scripts/seed.ts }
- 'test' { & $selectedNode --import tsx --test tests/domain.test.ts }
+ 'test' { & $selectedNode --import tsx --test 'tests/*.test.ts' }
  'typecheck' { & $selectedNode node_modules/typescript/bin/tsc --noEmit }
 }
 exit $LASTEXITCODE

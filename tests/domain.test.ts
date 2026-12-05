@@ -9,6 +9,8 @@ process.env.DATABASE_PATH = join(mkdtempSync(join(tmpdir(), "mindspine-test-")),
 const { run, one, all } = await import("../src/lib/db");
 const { book, changeAppointment, canAccessPatient, takeRateLimit } = await import("../src/lib/domain");
 const { getAppData } = await import("../src/lib/data");
+const { noteCareReport } = await import('../src/lib/care-report');
+const { patientNote } = await import('../src/lib/note-visibility');
 const { hashPassword, verifyPassword } = await import("../src/lib/password");
 import type { User } from "../src/lib/types";
 const users = [
@@ -29,6 +31,21 @@ test("password hashes are salted and verified without plaintext storage", () => 
     assert.notEqual(a, b);
     assert(verifyPassword("a sufficiently long password", a));
     assert(!verifyPassword("incorrect", a));
+});
+
+test('patient payload and report omit private and legacy progress while clinicians retain them', async()=>{
+ const progress=[{date:'2026-10-04',treatment:'Private details',visibleToPatient:false},{date:'2026-10-04',treatment:'Legacy details'},{date:'2026-10-04',treatment:'Shared details',visibleToPatient:true}];
+ await run("INSERT INTO care_links(patient_id,clinician_id) VALUES (?,?)",patient.id,doctor.id);
+ await run('INSERT INTO notes(id,patient_id,practitioner_id,diagnosis,notes,plan,published,assessment_json) VALUES (?,?,?,?,?,?,?,?)','visibility',patient.id,doctor.id,'Summary','Notes','Plan',1,JSON.stringify({type:'physiotherapy',fields:{evaluationDate:'2026-10-04'},progress}));
+ const patientData=await getAppData(patient);
+ const patientRecord=patientData.notes.find(n=>n.id==='visibility')!;
+ assert.deepEqual(JSON.parse(patientRecord.assessment_json!).progress,[progress[2]]);
+ const clinicianRecord=(await getAppData(doctor)).notes.find(n=>n.id==='visibility')!;
+ assert.deepEqual(noteCareReport(clinicianRecord).progress,progress);
+ assert.deepEqual(noteCareReport(patientNote(clinicianRecord)).progress,[progress[2]]);
+ assert.equal(patientNote({...clinicianRecord,assessment_json:'invalid private content'}).assessment_json,'');
+ await run("DELETE FROM notes WHERE id='visibility'");
+ await run('DELETE FROM care_links WHERE patient_id=? AND clinician_id=?',patient.id,doctor.id);
 });
 test("patient cannot book as another user; booking creates invoice and notifications atomically", async () => {
     const id = await book(patient, "slot1", "p2", "Initial consultation", "reason");

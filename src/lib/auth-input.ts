@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const credentials = {
   email: z.string().trim().max(200).pipe(z.email("Enter a valid email address.")).transform(value => value.toLowerCase()),
-  password: z.string().min(1, "Enter your password.").max(15, "Password must be 15 characters or fewer."),
+  password: z.string().min(1, "Enter your password.").max(1024, "Password is too long."),
 };
 
 export const authInput = z.discriminatedUnion("register", [

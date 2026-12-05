@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { authInput } from "../src/lib/auth-input";
 
-const signup = { register: true, name: "Rini", email: "rini@example.test", password: "a-long-test-password1" };
+const signup = { register: true, name: "Rini", email: "rini@example.test", password: "Test-password1" };
 test("registration requires a nonblank name", () => {
   for (const name of ["", "   "]) {
     const result = authInput.safeParse({ ...signup, name });
@@ -18,6 +18,8 @@ test("authentication normalizes email and trims names", () => {
 });
 test("registration enforces password length without restricting existing sign-in passwords", () => {
   assert.equal(authInput.safeParse({ ...signup, password: "short" }).success, false);
+  assert.equal(authInput.safeParse({ ...signup, password: "a-long-test-password1" }).success, false);
+  assert.equal(authInput.safeParse({ register: false, email: signup.email, password: "a-long-test-password1" }).success, true);
   assert.equal(authInput.safeParse({ register: false, email: signup.email, password: "short" }).success, true);
 });
 
